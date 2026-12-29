@@ -3,7 +3,6 @@ import {
   ARROW_PAD_MAX_GAP,
   ARROW_PAD_MIN_GAP,
   ARROW_PAD_RADIUS,
-  BONUS_PLATFORM_CHANCE,
   BUMPER_CHANCE,
   BUMPER_MAX_GAP,
   BUMPER_MIN_GAP,
@@ -13,11 +12,8 @@ import {
   COIN_MAX_GAP,
   COIN_MIN_GAP,
   COIN_RADIUS,
-  CRUMBLING_PLATFORM_CHANCE,
   MOVING_PLATFORM_AMPLITUDE,
-  MOVING_PLATFORM_CHANCE,
   MOVING_PLATFORM_SPEED,
-  NORMAL_PLATFORM_CHANCE,
   PLATFORM_HEIGHT,
   PLATFORM_HORIZONTAL_MARGIN,
   PLATFORM_MAX_WIDTH,
@@ -29,7 +25,6 @@ import {
   PORTAL_MAX_GAP,
   PORTAL_MIN_GAP,
   TURRET_BODY_RADIUS,
-  TURRET_CHANCE,
   TURRET_FIRE_INTERVAL_MAX,
   TURRET_FIRE_INTERVAL_MIN,
   TURRET_MAX_GAP,
@@ -43,6 +38,12 @@ import {
   UPGRADE_PICKUP_MIN_GAP,
   UPGRADE_PICKUP_RADIUS,
 } from "./constants"
+import {
+  difficultyAt,
+  platformKindChances,
+  turretChanceAt,
+  verticalGapMax,
+} from "./difficulty"
 import type {
   ArrowPadData,
   BumperData,
@@ -59,22 +60,13 @@ function rand(min: number, max: number): number {
   return min + Math.random() * (max - min)
 }
 
-function pickPlatformKind(): PlatformKind | null {
+function pickPlatformKind(t: number): PlatformKind | null {
+  const c = platformKindChances(t)
   const r = Math.random()
-  if (r < BONUS_PLATFORM_CHANCE) return "bonus"
-  if (r < BONUS_PLATFORM_CHANCE + CRUMBLING_PLATFORM_CHANCE) return "crumbling"
-  if (r < BONUS_PLATFORM_CHANCE + CRUMBLING_PLATFORM_CHANCE + MOVING_PLATFORM_CHANCE) {
-    return "moving"
-  }
-  if (
-    r <
-    BONUS_PLATFORM_CHANCE +
-      CRUMBLING_PLATFORM_CHANCE +
-      MOVING_PLATFORM_CHANCE +
-      NORMAL_PLATFORM_CHANCE
-  ) {
-    return "normal"
-  }
+  if (r < c.bonus) return "bonus"
+  if (r < c.bonus + c.crumbling) return "crumbling"
+  if (r < c.bonus + c.crumbling + c.moving) return "moving"
+  if (r < c.bonus + c.crumbling + c.moving + c.normal) return "normal"
   return null
 }
 
@@ -96,6 +88,8 @@ export class PlatformManager {
   private nextTurretY = 0
   private nextTurretSide: "left" | "right" = "left"
   private worldWidth = 390
+  /** World Y of the run start; climb height is measured from here. */
+  private startY = 0
   private coinChance = COIN_CHANCE
 
   reset(
@@ -105,6 +99,7 @@ export class PlatformManager {
   ): void {
     this.coinChance = options?.coinChance ?? COIN_CHANCE
     this.worldWidth = worldWidth
+    this.startY = slingshotY
     this.platforms = []
     this.portals = []
     this.bumpers = []
@@ -160,9 +155,11 @@ export class PlatformManager {
   }
 
   private spawnOne(): void {
-    const kind = pickPlatformKind()
+    const t = difficultyAt(this.nextY - this.startY)
+    const gapMax = verticalGapMax(t)
+    const kind = pickPlatformKind(t)
     if (kind === null) {
-      this.nextY += rand(PLATFORM_VERTICAL_GAP_MIN, PLATFORM_VERTICAL_GAP_MAX)
+      this.nextY += rand(PLATFORM_VERTICAL_GAP_MIN, gapMax)
       return
     }
     const width = rand(PLATFORM_MIN_WIDTH, PLATFORM_MAX_WIDTH)
@@ -188,7 +185,7 @@ export class PlatformManager {
       platform.speed = MOVING_PLATFORM_SPEED
     }
     this.platforms.push(platform)
-    this.nextY += rand(PLATFORM_VERTICAL_GAP_MIN, PLATFORM_VERTICAL_GAP_MAX)
+    this.nextY += rand(PLATFORM_VERTICAL_GAP_MIN, gapMax)
   }
 
   /** Advance side-to-side motion before collision checks each frame. */
@@ -338,7 +335,8 @@ export class PlatformManager {
   }
 
   private maybeSpawnTurret(): void {
-    if (Math.random() < TURRET_CHANCE) {
+    const t = difficultyAt(this.nextTurretY - this.startY)
+    if (Math.random() < turretChanceAt(t)) {
       this.turrets.push({
         side: this.nextTurretSide,
         y: this.nextTurretY,
